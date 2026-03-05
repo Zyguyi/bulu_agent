@@ -1,0 +1,29 @@
+cursor:
+  api_key: "your-cursor-api-key"
+  workspace: "c:\\Git\\my-project"
+  timeout_seconds: 300
+  model: ""  # e.g. "sonnet-4.6-thinking", "gpt-5.2" — empty = auto
+  max_session_turns: 20  # auto-reset session after N turns to cap token usage
+  prompt_prefix: "Be concise. Reply in the same language as the user. Keep responses under 300 words unless the task specifically requires more detail."
+
+dingtalk:
+  enabled: true
+  client_id: "your-client-id"
+  client_secret: "your-client-secret"
+
+feishu:
+  enabled: false
+  app_id: "your-feishu-app-id"
+  app_secret: "your-feishu-app-secret"
+
+wechat_work:
+  enabled: false
+  corp_id: "your-corp-id"
+  agent_id: 1000002
+  secret: "your-secret"
+  token: "your-token"
+  encoding_aes_key: "your-aes-key"
+
+server:
+  host: "0.0.0.0"
+  port: 8080
