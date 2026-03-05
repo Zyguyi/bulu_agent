@@ -37,6 +37,7 @@ HELP_TEXT = """Available commands:
   • plan = read-only analysis, no edits
   • ask  = Q&A / explanations only
   • agent = full agent (default)
+/progress          — Check running task progress
 /rule add <text>  — Add a persistent rule (survives resets)
 /rule list        — Show all rules
 /rule del <num>   — Delete a rule by number
@@ -143,6 +144,14 @@ class FeiShuAdapter(PlatformAdapter):
                 self._send_text("Mode switched to: agent (full access)", reply_ctx)
             else:
                 self._send_text("Invalid mode. Choose from: plan, ask, agent", reply_ctx)
+            return True
+
+        if cmd == "/progress":
+            progress = self.task_manager.get_progress(conv_id)
+            if progress:
+                self._send_text(progress, reply_ctx)
+            else:
+                self._send_text("No task running in this chat.", reply_ctx)
             return True
 
         if cmd == "/rule":
@@ -311,7 +320,17 @@ class FeiShuAdapter(PlatformAdapter):
 
     def _process_task(self, text: str, reply_ctx: ReplyContext) -> None:
         """Run in a dedicated thread to avoid blocking the SDK event loop."""
+        conv_id = reply_ctx.conversation_id
         message_id = reply_ctx.feishu_message_id
+
+        if conv_id and self.task_manager.has_active_task(conv_id):
+            progress = self.task_manager.get_progress(conv_id) or ""
+            self._send_text(
+                f"Previous task still running — your message is queued.\n"
+                f"Send /progress to check status.\n\n{progress}",
+                reply_ctx,
+            )
+
         reaction_id = self._add_reaction(message_id) if message_id else None
 
         loop = asyncio.new_event_loop()

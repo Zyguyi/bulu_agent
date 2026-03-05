@@ -7,14 +7,21 @@ import os
 import shutil
 import time
 
+from typing import Callable
+
 from bulu.config import CursorConfig
 from bulu.models.schemas import TaskResult, TaskStatus
+
+ProgressCallback = Callable[[str, str], None]  # (tag, line) -> None
 
 logger = logging.getLogger(__name__)
 
 # Platform reply limits (chars). Leave headroom for wrapper text.
 DINGTALK_MAX_CHARS = 18_000
 WECHAT_WORK_MAX_CHARS = 1800
+
+_TAG_THINK = "\u2728"   # stderr -- thinking / progress
+_TAG_OUT   = "\u2709"   # stdout -- model output
 
 
 class CursorAgentExecutor:
@@ -34,6 +41,7 @@ class CursorAgentExecutor:
         session_id: str | None = None,
         model: str | None = None,
         mode: str | None = None,
+        on_progress: ProgressCallback | None = None,
     ) -> TaskResult:
         workspace = workspace or self.default_workspace
         cmd = self._build_command(prompt, workspace, session_id, model, mode)
@@ -46,12 +54,38 @@ class CursorAgentExecutor:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                proc.communicate(), timeout=self.timeout
-            )
+
+            stdout_lines: list[str] = []
+            stderr_lines: list[str] = []
+
+            async def _stream(stream: asyncio.StreamReader, buf: list[str], tag: str) -> None:
+                while True:
+                    line = await stream.readline()
+                    if not line:
+                        break
+                    decoded = line.decode("utf-8", errors="replace").rstrip()
+                    if decoded:
+                        buf.append(decoded)
+                        logger.info("[%s] %s %s", task_id, tag, decoded)
+                        if on_progress:
+                            on_progress(tag, decoded)
+
+            try:
+                await asyncio.wait_for(
+                    asyncio.gather(
+                        _stream(proc.stdout, stdout_lines, _TAG_OUT),
+                        _stream(proc.stderr, stderr_lines, _TAG_THINK),
+                    ),
+                    timeout=self.timeout,
+                )
+                await proc.wait()
+            except asyncio.TimeoutError:
+                proc.kill()
+                raise
+
             elapsed = time.monotonic() - start
-            stdout = stdout_bytes.decode("utf-8", errors="replace")
-            stderr = stderr_bytes.decode("utf-8", errors="replace")
+            stdout = "\n".join(stdout_lines)
+            stderr = "\n".join(stderr_lines)
 
             if proc.returncode == 0:
                 output, new_session_id = self._parse_json_output(stdout)
